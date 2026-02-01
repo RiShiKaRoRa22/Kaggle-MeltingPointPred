@@ -4,7 +4,7 @@ import numpy as np
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error
 from xgboost import XGBRegressor
-from xgboost.callback import EarlyStopping
+from xgboost.callback import EarlyStopping #why is this redundant??????
 
 train_path = "data/train.csv"
 test_path = "data/test.csv"
@@ -21,54 +21,43 @@ y = train_df["Tm"]
 
 X_test = test_df.drop(columns=["id", "SMILES"])
 
+# remove zero-variance columns
+non_zero_cols = X.columns[X.var() > 0]
+X = X[non_zero_cols]
+X_test = X_test[non_zero_cols]
+
+# Log transform target
+y = np.log1p(train_df["Tm"])
 
 X_train, X_val, y_train, y_val = train_test_split(
-    X, y,
-    test_size=0.2,
-    random_state=42
+    X, y, test_size=0.2, random_state=42
 )
 
-
 model = XGBRegressor(
-    n_estimators=1000,
-    learning_rate=0.03,
-    max_depth=6,
-    subsample=0.8,
-    colsample_bytree=0.8,
+    n_estimators=1500,
+    learning_rate=0.05,
+    max_depth=8,
+    min_child_weight=1,
+    subsample=0.9,
+    colsample_bytree=0.9,
     objective="reg:absoluteerror",
     random_state=42,
     n_jobs=-1
 )
 
-# -----------------------------
-# 5. Train
-# -----------------------------
-model.fit(
-    X_train,
-    y_train,
-    eval_set=[(X_val, y_val)],
-    
-)
+model.fit(X_train, y_train)
+
+val_preds = np.expm1(model.predict(X_val))
+y_val_true = np.expm1(y_val)
+
+mae = mean_absolute_error(y_val_true, val_preds)
+print(f"Validation MAE: {mae:.2f} K")
 
 
-val_preds = model.predict(X_val)
-mae = mean_absolute_error(y_val, val_preds)
-
-print(f"\nValidation MAE: {mae:.2f} K")
-
-# -----------------------------
-# 7. Train on Full Data
-# -----------------------------
 model.fit(X, y)
 
-# -----------------------------
-# 8. Predict Test
-# -----------------------------
 test_preds = model.predict(X_test)
 
-# -----------------------------
-# 9. Create Submission
-# -----------------------------
 submission = pd.DataFrame({
     "id": test_df["id"],
     "Tm": test_preds
